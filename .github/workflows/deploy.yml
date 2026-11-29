@@ -1,5 +1,12 @@
 name: Deploy NovaCorp ERP Thin Slice to Azure
 
+# Auth is GitHub OIDC -> Entra ID federated credential: no Azure password or
+# service-principal secret is stored anywhere. Required repository settings:
+#   secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+#   vars:    ACR_NAME, AZURE_RG
+# The federated identity needs AcrPush on the registry and Container Apps
+# Contributor on the resource group - nothing broader.
+
 on:
   push:
     branches: [main]
@@ -8,47 +15,71 @@ on:
       - 'README.md'
   workflow_dispatch:
 
+permissions:
+  contents: read
+  id-token: write   # OIDC token for azure/login
+
 concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-and-deploy:
+  secret-scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Azure Login
+  build-and-deploy:
+    needs: secret-scan
+    runs-on: ubuntu-latest
+    env:
+      ACR: ${{ vars.ACR_NAME }}
+      RG: ${{ vars.AZURE_RG }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
         uses: azure/login@v2
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Build & Push Images to ACR (linux/amd64)
+      - name: Build and push images in ACR (immutable SHA tags)
         run: |
           TAG="sha-${GITHUB_SHA::7}"
-          az acr build --registry ${{ vars.ACR_NAME }} --image erp-identity:${TAG} --image erp-identity:latest ./services/identity-service
-          az acr build --registry ${{ vars.ACR_NAME }} --image erp-gateway:${TAG} --image erp-gateway:latest ./services/api-gateway
-          az acr build --registry ${{ vars.ACR_NAME }} --image erp-frontend:${TAG} --image erp-frontend:latest ./frontend
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          az acr build --registry "$ACR" --image "erp-identity:${TAG}" ./services/identity-service
+          az acr build --registry "$ACR" --image "erp-gateway:${TAG}"  ./services/api-gateway
+          az acr build --registry "$ACR" --image "erp-frontend:${TAG}" ./frontend
 
-      - name: Deploy Container Apps Revisions
+      - name: Log in to ACR for scanning
+        run: az acr login --name "$ACR"
+
+      - name: Scan images (fail on fixable CRITICAL CVEs)
         run: |
-          TAG="sha-${GITHUB_SHA::7}"
-          az containerapp update \
-            --name ca-erp-identity \
-            --resource-group ${{ vars.AZURE_RG }} \
-            --image ${{ vars.ACR_NAME }}.azurecr.io/erp-identity:${TAG}
+          for img in erp-identity erp-gateway erp-frontend; do
+            docker run --rm -v "$HOME/.docker:/root/.docker:ro" aquasec/trivy:0.57.1 image \
+              --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
+              "${ACR}.azurecr.io/${img}:${TAG}"
+          done
 
-          az containerapp update \
-            --name ca-erp-gateway \
-            --resource-group ${{ vars.AZURE_RG }} \
-            --image ${{ vars.ACR_NAME }}.azurecr.io/erp-gateway:${TAG}
-
-          az containerapp update \
-            --name ca-erp-frontend \
-            --resource-group ${{ vars.AZURE_RG }} \
-            --image ${{ vars.ACR_NAME }}.azurecr.io/erp-frontend:${TAG}
-
-      - name: Smoke Test Live Gateway Health
+      # Production sizing: Java replicas 0.5 vCPU / 1 GiB (heap = 75% via the image
+      # ENTRYPOINT, SerialGC, full JIT); nginx 0.25 vCPU / 0.5 GiB (smallest ACA pair).
+      - name: Deploy Container Apps revisions
         run: |
-          GW_FQDN=$(az containerapp show -n ca-erp-gateway -g ${{ vars.AZURE_RG }} --query properties.configuration.ingress.fqdn -o tsv)
+          az containerapp update -n ca-erp-identity -g "$RG" --image "${ACR}.azurecr.io/erp-identity:${TAG}" --cpu 0.5  --memory 1.0Gi
+          az containerapp update -n ca-erp-gateway  -g "$RG" --image "${ACR}.azurecr.io/erp-gateway:${TAG}"  --cpu 0.5  --memory 1.0Gi
+          az containerapp update -n ca-erp-frontend -g "$RG" --image "${ACR}.azurecr.io/erp-frontend:${TAG}" --cpu 0.25 --memory 0.5Gi
+
+      # Thin slice: gateway ingress is external. In the target design it is internal-only
+      # and this check goes through the Front Door endpoint instead.
+      - name: Smoke test gateway health
+        run: |
+          GW_FQDN=$(az containerapp show -n ca-erp-gateway -g "$RG" --query properties.configuration.ingress.fqdn -o tsv)
           curl -fsS --retry 5 --retry-delay 5 "https://${GW_FQDN}/actuator/health"

@@ -1,7 +1,7 @@
 package com.erp.gateway.filter;
 
-import com.erp.gateway.config.GatewayJwtService;
 import com.erp.gateway.config.AppProperties;
+import com.erp.gateway.config.GatewayJwtService;
 import io.jsonwebtoken.Claims;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,6 +30,7 @@ import java.util.List;
 public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
 
     private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
+    private static final List<String> IDENTITY_HEADERS = List.of("X-Tenant-Id", "X-User-Id", "X-Roles");
 
     private final GatewayJwtService jwtService;
     private final AppProperties properties;
@@ -48,7 +49,12 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         String path = exchange.getRequest().getURI().getPath();
         if (isPublic(path)) {
-            return chain.filter(exchange);
+            // Public routes carry no verified identity, so drop any identity
+            // headers the caller supplied instead of forwarding them.
+            ServerHttpRequest stripped = exchange.getRequest().mutate()
+                    .headers(headers -> IDENTITY_HEADERS.forEach(headers::remove))
+                    .build();
+            return chain.filter(exchange.mutate().request(stripped).build());
         }
 
         String authHeader = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
@@ -73,9 +79,7 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
 
         ServerHttpRequest mutatedRequest = exchange.getRequest().mutate()
                 .headers(headers -> {
-                    headers.remove("X-Tenant-Id");
-                    headers.remove("X-User-Id");
-                    headers.remove("X-Roles");
+                    IDENTITY_HEADERS.forEach(headers::remove);
                     headers.set("X-Tenant-Id", tenantId);
                     headers.set("X-User-Id", userId);
                     headers.set("X-Roles", rolesHeader);

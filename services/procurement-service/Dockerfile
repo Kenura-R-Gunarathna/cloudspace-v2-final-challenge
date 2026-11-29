@@ -9,7 +9,7 @@ RUN mvn -q -B package -DskipTests
 # ---- 2. Unpack it into layers -------------------------------------------------
 # An unpacked jar starts faster than nested jars, and the ~60 MB of
 # dependencies become their own image layer, so a code change only re-ships
-# the small "application" layer to the cluster.
+# the small "application" layer to the registry.
 FROM eclipse-temurin:21-jre-alpine AS extract
 WORKDIR /x
 COPY --from=build /build/target/procurement-service.jar application.jar
@@ -31,11 +31,13 @@ COPY --from=extract /x/extracted/application/ ./
 # The run must not need Postgres/Kafka, so it disables Flyway, schema
 # validation, JDBC metadata lookups and Kafka topic creation. If it ever
 # fails the image still works, just without the speed-up.
-RUN java -XX:ArchiveClassesAtExit=application.jsa         -Dspring.context.exit=onRefresh         -Dspring.flyway.enabled=false         -Dspring.jpa.hibernate.ddl-auto=none         -Dspring.jpa.properties.hibernate.boot.allow_jdbc_metadata_access=false         -Dspring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect         -Dspring.kafka.admin.auto-create=false         -jar application.jar     || echo "WARNING: CDS training run failed - image works, but starts slower"
+RUN java -XX:+UseSerialGC -XX:ArchiveClassesAtExit=application.jsa         -Dspring.context.exit=onRefresh         -Dspring.flyway.enabled=false         -Dspring.jpa.hibernate.ddl-auto=none         -Dspring.jpa.properties.hibernate.boot.allow_jdbc_metadata_access=false         -Dspring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect         -Dspring.kafka.admin.auto-create=false         -jar application.jar     || echo "WARNING: CDS training run failed - image works, but starts slower"
 
 USER app
 EXPOSE 8086
-# MaxRAMPercentage=75: heap = 75% of the container memory limit (set one!).
-# ExitOnOutOfMemoryError: crash fast and let Kubernetes restart the pod
+# UseSerialGC: on 0.5 vCPU / 1 GiB replicas it has the smallest footprint and
+# pauses stay short on small heaps (also used in the CDS training run so the
+# archive matches). MaxRAMPercentage=75: heap = 75% of the container memory limit.
+# ExitOnOutOfMemoryError: crash fast and let the platform (Container Apps) restart the replica
 # instead of limping along in a half-broken state.
-ENTRYPOINT ["java", "-XX:SharedArchiveFile=application.jsa", "-Xlog:cds=off", "-Xlog:cds+dynamic=off",             "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-jar", "application.jar"]
+ENTRYPOINT ["java", "-XX:SharedArchiveFile=application.jsa", "-Xlog:cds=off", "-Xlog:cds+dynamic=off",             "-XX:+UseSerialGC", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-jar", "application.jar"]

@@ -13,3 +13,7 @@ frontend/dist/
 *.iml
 GitOps/
 .claude/skills/
+.DS_Store
+__pycache__/
+.venv/
+architecture/.venv/

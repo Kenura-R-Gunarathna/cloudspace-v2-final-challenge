@@ -5,7 +5,8 @@
 // defaults to 18080 because Windows/WSL2 had claimed 8080-8083 as a dynamic
 // port exclusion range on the dev machine this was built on.
 // `??` (not `||`) so an empty string is kept: "" = same origin, i.e. requests
-// go to /api/... on the host that served the page (used behind the AWS ALB).
+// go to /api/... on the host that served the page (used behind Azure Front Door,
+// which routes /api/v1/* to the gateway on the same origin).
 const BASE_URL =
   window.__API_BASE_URL__ ?? import.meta.env.VITE_API_BASE_URL ?? "http://localhost:18080";
 
