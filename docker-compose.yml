@@ -295,7 +295,7 @@ services:
       KC_HOSTNAME_ADMIN: http://localhost:18180/sso
       KC_PROXY_HEADERS: xforwarded
       KC_HEALTH_ENABLED: "true"
-      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=65 -XX:+UseSerialGC
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=65
     secrets: [pg_keycloak_password, keycloak_admin_password]
     volumes:
       - ./infra/keycloak/realm:/opt/keycloak/data/import:ro

@@ -98,7 +98,7 @@ public class AuthService {
         return issueTokens(user);
     }
 
-    AuthResponse issueTokensFor(User user) {
+    public AuthResponse issueTokensFor(User user) {
         return issueTokens(user);
     }
 
@@ -108,7 +108,7 @@ public class AuthService {
         return AuthResponse.of(access, refresh, jwtService.accessTtlSeconds());
     }
 
-    Tenant resolveTenant(String slug) {
+    public Tenant resolveTenant(String slug) {
         String effectiveSlug = (slug == null || slug.isBlank()) ? DEFAULT_TENANT_SLUG : slug;
         return tenantRepository.findBySlug(effectiveSlug)
                 .orElseThrow(() -> new AuthException(HttpStatus.BAD_REQUEST, "Unknown tenant: " + effectiveSlug));
