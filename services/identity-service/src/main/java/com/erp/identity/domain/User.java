@@ -39,6 +39,17 @@ public class User {
     @Column(nullable = false)
     private boolean enabled = true;
 
+    /** LOCAL (username + password) or SSO (corporate identity provider). */
+    @Column(name = "auth_provider", nullable = false, length = 20)
+    private String authProvider = AUTH_LOCAL;
+
+    /** Immutable IdP subject ("sub"/"oid") an SSO account is bound to. */
+    @Column(name = "external_subject")
+    private String externalSubject;
+
+    public static final String AUTH_LOCAL = "LOCAL";
+    public static final String AUTH_SSO = "SSO";
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
