@@ -235,7 +235,7 @@ Each `test` run uses a random 6-hex-character run id (`<run>`), so its data neve
 
 ---
 
-## 3. Test cases (42)
+## 3. Test cases (42 core + platform suite in §3.7)
 
 Run `python3 tests/e2e/erp_e2e.py test`. The script prints PASS/FAIL per case and exits non-zero on any failure.
 
@@ -324,6 +324,62 @@ Every seed account sends 10 reads (400 requests total) across items, customers, 
 | LOAD-02 | Normal traffic is not throttled | Zero 429s (10 requests per user is far below the per-user bucket) |
 
 ---
+
+### 3.7 Platform suite: local Azure-parity stack
+
+These tests target the stack in `docker-compose.yml` through the edge (`http://localhost:18090`). See [`infra/README.md`](../../infra/README.md). Checks that use `podman exec` are skipped when podman is not installed. Before timed work, the suite warms up every service with side-effect-free probes.
+
+| ID | Test | Expected |
+|---|---|---|
+| EDGE-01 | `GET https://localhost:18443/healthz` | 200 over TLS |
+| EDGE-02 | TLS version negotiated | TLS 1.2 or 1.3 |
+| EDGE-03 | Client forced to TLS 1.1 | Handshake refused |
+| EDGE-04 | SPA response headers | `Content-Security-Policy`, `X-Frame-Options: DENY`, `nosniff` |
+| EDGE-05 | `Server` header | No version disclosed |
+| EDGE-06–09 | SQL injection, XSS, path traversal, command injection in query strings | 403 from the OWASP CRS WAF |
+| EDGE-10 | `/sso/admin` through the public edge | 403 (admin console is loopback-only) |
+| LB-01 | 20 API calls | Served by both `gw-a` and `gw-b` (`X-Served-By`) |
+| LB-02 | Stop `api-gateway-a`, send 20 calls | All 200, all served by `gw-b` |
+| LB-03 | Restart `api-gateway-a` | Rejoins the pool within 90 s |
+| SSO-01 | OIDC discovery via `/sso` | Issuer `http://localhost:18090/sso/realms/novacorp` |
+| SSO-02/03 | `sso-admin` IdP token → `/auth/sso/exchange` | ERP JWT with `ROLE_ADMIN, ROLE_USER`; API call 200 |
+| SSO-04/05 | `sso-user` → exchange | ERP JWT with `ROLE_USER` only; API call 200 |
+| SSO-06 | `sso-noroles` (no app role) → exchange | 403 |
+| SSO-07 | Tampered IdP token | 401 |
+| SSO-08 | ERP-issued HS256 token presented as an IdP token | 401 |
+| SSO-09 | SSO user tries local password login | 401 |
+| SEC-11 | `admin` / `Passw0rd!` (password published in V1 migration) | Refused (account disabled by the V2 migration) |
+| INV-01 | Upload matching invoice PDF for a received PO | 201, `MATCHED` |
+| INV-02 | Extracted fields | Invoice number, PO reference, total 500.00 |
+| INV-03 | Download the stored PDF | Byte-identical (Blob/Azurite round trip) |
+| INV-04 | Over-billed invoice (550.00, 55 units) | `NEEDS_REVIEW` with total and quantity discrepancies |
+| INV-05 | Invoice for a PO whose goods are not received | `NEEDS_REVIEW` ("not received") |
+| INV-06 | Non-PDF content | 415 |
+| INV-07 | List invoices for the PO | At least 2 |
+| NET-01 | TCP connect from the host to 5432, 6379, 9092, 10000, 4317/4318, 8080, 18080–18087 | All refused (only the edge and loopback admin UIs are published) |
+| NET-02/03 | `wget example.com` from `postgres` and `identity-service` | Fails (internal networks have no egress) |
+| NET-04 | `nslookup postgres` from the edge | Not resolvable (edge is not on the data network) |
+| DB-01 | Plaintext TCP connection to PostgreSQL | Rejected (`hostnossl … reject`) |
+| DB-02 | `pg_stat_ssl` for all application sessions | 100% TLS |
+| DB-03 | `identity_user` opens `finance_db` | Permission denied (per-service roles) |
+| DB-04 | `pg_stat_replication` on the primary | `standby_1` streaming |
+| DB-05 | `pg_is_in_recovery()` on the standby | `t` (read-only hot standby) |
+| DB-06 | Primary WAL position replayed on the standby | Within 15 s |
+| SECRET-01 | Every container's environment vs every file in `./secrets` | No secret value appears in any env var |
+| SECRET-02 | `/run/secrets` in identity-service | `DB_PASSWORD`, `JWT_SECRET` mounted as files |
+| SECRET-03 | `redis-cli ping` without a password | `NOAUTH` |
+| SECRET-04 | Kafka client without SASL credentials | Cannot list topics |
+| OBS-01 | Grafana `admin/admin` | 401 (password comes from a secret file) |
+| OBS-02 | Tempo search per service | Traces from the gateway, sales, inventory, procurement and finance |
+| OBS-03 | One sales trace | Spans from `api-gateway` → `sales-service` → `inventory-service` |
+
+**Seeded identity-provider users** (Keycloak realm `novacorp`, passwords in `.seed-accounts.json` under the `sso:` keys):
+
+| Username | App roles | ERP roles after exchange |
+|---|---|---|
+| `sso-admin` | `ERP.Admin`, `ERP.User` | `ROLE_ADMIN`, `ROLE_USER` |
+| `sso-user` | `ERP.User` | `ROLE_USER` |
+| `sso-noroles` | none | refused (403) |
 
 ## 4. Latest results
 

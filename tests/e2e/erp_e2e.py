@@ -113,6 +113,11 @@ class Api:
         """Calls the gateway; on 429 waits for the token bucket to refill."""
         for attempt in range(12):
             r = http(method, self.url(path), body, token, headers)
+            # Cold JVMs right after `up` can exceed the gateway timeout on their first
+            # request: retry idempotent GETs only (never POSTs - no duplicate orders).
+            if method == "GET" and r.status in (502, 503, 504) and attempt < 3:
+                time.sleep(2)
+                continue
             if r.status != 429 or not retry_429:
                 return r
             time.sleep(1 + attempt * 0.5)
@@ -215,6 +220,28 @@ def print_tester_accounts():
         print(f"{user:<16} {user + '@novacorp.test':<30} {pw:<24} {desc}")
 
 
+# ---------------------------------------------------------------- warm-up -----
+def warm_up(api, token):
+    """Touch every service's read and write path once so freshly started JVMs
+    finish lazy initialisation before timed work (side-effect free: the write
+    probes target a random id and end in 404)."""
+    t0 = time.time()
+    ghost = "00000000-0000-4000-8000-" + secrets.token_hex(6)
+    probes = [("GET", p) for p in ("/items?size=1", "/stock/summary", "/customers?size=1", "/vendors?size=1",
+                                   "/orders?size=1", "/purchase-orders?size=1", "/finance/summary",
+                                   "/reports/revenue-summary", f"/prices/{ghost}")]
+    probes += [("POST", f"/purchase-orders/{ghost}/submit"), ("POST", "/stock/reserve"),
+               ("POST", "/orders"), ("POST", "/customers")]
+    deadline = time.time() + 180
+    for method, path in probes:
+        while time.time() < deadline:
+            r = api.call(method, path, {} if method == "POST" else None, token, retry_429=True)
+            if r.status not in (0, 502, 503, 504):
+                break
+            time.sleep(3)
+    print(f"  services warm ({time.time() - t0:.1f}s)")
+
+
 # ----------------------------------------------------------------- seed ------
 def find_or_create(api, token, path, key, wanted):
     """Idempotent create by a natural key (sku / name)."""
@@ -238,6 +265,7 @@ def seed(api, n_accounts, tester_pw=None):
     print(f"  accounts ready: {len(tokens)}/{total_expected}  (passwords: {os.path.relpath(CREDS_FILE)})")
     must(tokens, "no account could log in")
     admin_tok = next(iter(tokens.values()))
+    warm_up(api, admin_tok)
 
     items = find_or_create(api, admin_tok, "/items", "sku", [
         {"sku": f"SEED-SKU-{i:03d}", "name": f"Seed part {i:03d}",
@@ -321,6 +349,7 @@ def test(api, n_accounts, origin):
     must(len(tokens) >= 2, "need at least 2 seeded accounts: run `seed` first")
     users = list(tokens.items())
     (_, tok_a), (_, tok_b) = users[0], users[1]
+    warm_up(api, tok_a)
 
     print("-- platform")
     base_root = api.base
