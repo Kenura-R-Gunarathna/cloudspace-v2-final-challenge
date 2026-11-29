@@ -6,6 +6,10 @@ server:
   shutdown: graceful
 
 spring:
+  # Secrets (DB_PASSWORD, JWT_SECRET, ...) are files mounted at SECRETS_DIR:
+  # compose secrets locally, a Key Vault-backed secret volume in Azure Container Apps.
+  config:
+    import: optional:configtree:${SECRETS_DIR:/run/secrets}/
   # Java 21 virtual threads serve each request instead of a 200-thread Tomcat
   # pool, so idle replicas hold far less stack memory during month-end spikes.
   threads:
@@ -45,6 +49,19 @@ app:
     access-token-ttl-minutes: ${JWT_ACCESS_TTL_MIN:15}
     refresh-token-ttl-days: ${JWT_REFRESH_TTL_DAYS:7}
     issuer: erp-identity-service
+  # Single sign-on: workforce users authenticate with the corporate IdP (Microsoft
+  # Entra ID in Azure; Keycloak locally) and exchange the IdP access token for a
+  # short-lived ERP token. Only these two settings change between environments.
+  sso:
+    enabled: ${SSO_ENABLED:false}
+    issuer-uri: ${SSO_ISSUER_URI:}
+    jwk-set-uri: ${SSO_JWK_SET_URI:}
+    audience: ${SSO_AUDIENCE:erp-api}
+    tenant-slug: ${SSO_TENANT_SLUG:default}
+    # IdP app role -> ERP role. Users with no mapped role are refused.
+    role-mapping:
+      "[ERP.Admin]": ROLE_ADMIN
+      "[ERP.User]": ROLE_USER
 
 management:
   endpoints:

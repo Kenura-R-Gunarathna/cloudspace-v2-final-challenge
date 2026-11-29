@@ -3,6 +3,8 @@ package com.erp.sales.messaging;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +20,21 @@ public class SalesEventPublisher {
                                 @Value("${app.kafka.topic.sales-events}") String topic) {
         this.kafkaTemplate = kafkaTemplate;
         this.topic = topic;
+    }
+
+    /**
+     * Connects the producer (SASL login + cluster metadata) when the app becomes
+     * ready instead of on the first business request. Spring only reports the
+     * replica as ready for traffic after this listener returns, so a freshly
+     * scaled-out replica never pays this cost inside a user's request.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void warmUpProducer() {
+        try {
+            kafkaTemplate.partitionsFor(topic);
+        } catch (Exception e) {
+            log.warn("Kafka producer warm-up failed; it will connect on first send: {}", e.getMessage());
+        }
     }
 
     public void publish(SalesEvent event) {

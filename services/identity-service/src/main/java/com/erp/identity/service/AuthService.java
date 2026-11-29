@@ -65,6 +65,11 @@ public class AuthService {
         if (!user.isEnabled()) {
             throw new AuthException(HttpStatus.FORBIDDEN, "Account disabled");
         }
+        if (!User.AUTH_LOCAL.equals(user.getAuthProvider())) {
+            // SSO accounts have no usable local password; same message as a bad
+            // password so the endpoint does not reveal which accounts are SSO.
+            throw new AuthException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
+        }
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new AuthException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
@@ -93,13 +98,17 @@ public class AuthService {
         return issueTokens(user);
     }
 
+    public AuthResponse issueTokensFor(User user) {
+        return issueTokens(user);
+    }
+
     private AuthResponse issueTokens(User user) {
         String access = jwtService.generateAccessToken(user.getId(), user.getTenantId(), user.getUsername(), user.roleList());
         String refresh = jwtService.generateRefreshToken(user.getId(), user.getTenantId(), user.getUsername());
         return AuthResponse.of(access, refresh, jwtService.accessTtlSeconds());
     }
 
-    private Tenant resolveTenant(String slug) {
+    public Tenant resolveTenant(String slug) {
         String effectiveSlug = (slug == null || slug.isBlank()) ? DEFAULT_TENANT_SLUG : slug;
         return tenantRepository.findBySlug(effectiveSlug)
                 .orElseThrow(() -> new AuthException(HttpStatus.BAD_REQUEST, "Unknown tenant: " + effectiveSlug));

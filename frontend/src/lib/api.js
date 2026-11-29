@@ -73,6 +73,8 @@ async function request(path, { method = "GET", body, auth = true } = {}) {
 export const api = {
   login: (username, password) =>
     request("/api/v1/auth/login", { method: "POST", body: { username, password }, auth: false }),
+  ssoExchange: (accessToken) =>
+    request("/api/v1/auth/sso/exchange", { method: "POST", body: { accessToken }, auth: false }),
   register: (username, email, password) =>
     request("/api/v1/auth/register", { method: "POST", body: { username, email, password }, auth: false }),
 

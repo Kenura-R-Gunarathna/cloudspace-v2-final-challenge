@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect } from "react";
 import { api, setAccessToken, setUnauthorizedHandler } from "./api.js";
 import { decodeJwtPayload } from "./jwt.js";
+import { isSsoCallback, completeSsoLogin, startSsoLogin } from "./sso.js";
 
 const AuthContext = createContext(null);
 
@@ -9,6 +10,22 @@ const STORAGE_KEY = "erp.session";
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null); // { accessToken, refreshToken, user }
   const [ready, setReady] = useState(false);
+  const [ssoError, setSsoError] = useState("");
+
+  // Returning from the identity provider: redeem the code, exchange the IdP token
+  // for an ERP session. Runs once, before the stored-session check below.
+  useEffect(() => {
+    if (!isSsoCallback()) return;
+    (async () => {
+      try {
+        const idpToken = await completeSsoLogin();
+        applyAuthResponse(await api.ssoExchange(idpToken));
+      } catch (err) {
+        setSsoError(err?.message || "Single sign-on failed");
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const stored = localStorage.getItem(STORAGE_KEY);
@@ -75,6 +92,8 @@ export function AuthProvider({ children }) {
     login,
     register,
     logout,
+    ssoLogin: startSsoLogin,
+    ssoError,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

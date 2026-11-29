@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "../lib/auth.jsx";
 import { ApiError } from "../lib/api.js";
+import { ssoConfig } from "../lib/sso.js";
 import { LogoMark, EyeIcon, EyeOffIcon, BoxIcon, CartIcon, DollarIcon } from "./icons.jsx";
 
 const MODULES = [
@@ -10,7 +11,8 @@ const MODULES = [
 ];
 
 export default function AuthPage({ notify }) {
-  const { login, register } = useAuth();
+  const { login, register, ssoLogin, ssoError } = useAuth();
+  const sso = ssoConfig();
   const [mode, setMode] = useState("login"); // "login" | "register"
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -167,6 +169,11 @@ export default function AuthPage({ notify }) {
               }
             />
 
+            {ssoError && !error && (
+              <p role="alert" className="rounded-md bg-ink-900/25 px-3 py-2 text-sm text-white ring-1 ring-white/20">
+                {ssoError}
+              </p>
+            )}
             {error && (
               <p role="alert" className="rounded-md bg-ink-900/25 px-3 py-2 text-sm text-white ring-1 ring-white/20">
                 {error}
@@ -190,6 +197,23 @@ export default function AuthPage({ notify }) {
               </button>
             </div>
           </form>
+
+          {isLogin && sso && (
+            <div className="mt-8">
+              <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider text-white/60">
+                <span className="h-px flex-1 bg-white/30" />
+                or
+                <span className="h-px flex-1 bg-white/30" />
+              </div>
+              <button
+                type="button"
+                onClick={() => ssoLogin().catch((err) => setError(err.message))}
+                className="mt-6 w-full rounded-md bg-ink-900/30 px-6 py-2.5 text-xs font-semibold uppercase tracking-wider text-white ring-1 ring-white/40 hover:bg-ink-900/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                {sso.label || "Sign in with SSO"}
+              </button>
+            </div>
+          )}
         </div>
       </section>
     </div>

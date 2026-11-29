@@ -1,6 +1,8 @@
 package com.erp.identity.web;
 
 import com.erp.identity.service.AuthService;
+import com.erp.identity.sso.SsoService;
+import com.erp.identity.web.dto.SsoExchangeRequest;
 import com.erp.identity.web.dto.AuthResponse;
 import com.erp.identity.web.dto.LoginRequest;
 import com.erp.identity.web.dto.RefreshRequest;
@@ -15,9 +17,17 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final SsoService ssoService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, SsoService ssoService) {
         this.authService = authService;
+        this.ssoService = ssoService;
+    }
+
+    /** Exchange an Entra ID / Keycloak access token for an ERP token (SSO sign-in). */
+    @PostMapping("/sso/exchange")
+    public ResponseEntity<AuthResponse> ssoExchange(@Valid @RequestBody SsoExchangeRequest request) {
+        return ResponseEntity.ok(ssoService.exchange(request.accessToken()));
     }
 
     @PostMapping("/register")

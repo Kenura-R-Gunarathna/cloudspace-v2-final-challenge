@@ -3,6 +3,10 @@ server:
   shutdown: graceful
 
 spring:
+  # Secrets (DB_PASSWORD, JWT_SECRET, ...) are files mounted at SECRETS_DIR:
+  # compose secrets locally, a Key Vault-backed secret volume in Azure Container Apps.
+  config:
+    import: optional:configtree:${SECRETS_DIR:/run/secrets}/
   application:
     name: api-gateway
   lifecycle:
@@ -11,12 +15,18 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL:false}
       timeout: 2000ms
   cloud:
     gateway:
       httpclient:
         connect-timeout: 3000
         response-timeout: 8s
+      # Which replica answered (shows load balancing across gateway instances).
+      default-filters:
+        - AddResponseHeader=X-Served-By, ${INSTANCE_ID:gateway}
       globalcors:
         cors-configurations:
           '[/**]':
