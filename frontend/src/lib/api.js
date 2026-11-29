@@ -7,8 +7,21 @@
 // `??` (not `||`) so an empty string is kept: "" = same origin, i.e. requests
 // go to /api/... on the host that served the page (used behind Azure Front Door,
 // which routes /api/v1/* to the gateway on the same origin).
-const BASE_URL =
-  window.__API_BASE_URL__ ?? import.meta.env.VITE_API_BASE_URL ?? "http://localhost:18080";
+const RAW_BASE_URL =
+  window.__API_BASE_URL__ !== undefined && window.__API_BASE_URL__ !== null
+    ? window.__API_BASE_URL__
+    : (import.meta.env.VITE_API_BASE_URL ?? "/api/v1");
+
+// Normalize so both "/api/v1" (or "https://host/api/v1") and "" (or "https://host")
+// work seamlessly with endpoint paths starting at "/api/v1/..."
+const API_V1_BASE = RAW_BASE_URL.replace(/\/+$/, "").endsWith("/api/v1")
+  ? RAW_BASE_URL.replace(/\/+$/, "")
+  : `${RAW_BASE_URL.replace(/\/+$/, "")}/api/v1`;
+
+function buildUrl(path) {
+  const suffix = path.startsWith("/api/v1") ? path.slice("/api/v1".length) : path;
+  return `${API_V1_BASE}${suffix}`;
+}
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -35,7 +48,7 @@ async function request(path, { method = "GET", body, auth = true } = {}) {
     headers.Authorization = `Bearer ${currentAccessToken}`;
   }
 
-  const res = await fetch(`${BASE_URL}${path}`, {
+  const res = await fetch(buildUrl(path), {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -70,6 +83,15 @@ export const api = {
   // stock record individually (an N+1 over HTTP) on the dashboard.
   getStockSummary: (lowStockThreshold = 10) =>
     request(`/api/v1/stock/summary?lowStockThreshold=${lowStockThreshold}`),
+  receiveStock: (itemId, quantity, referenceId) =>
+    request("/api/v1/stock/receive", {
+      method: "POST",
+      body: {
+        itemId,
+        quantity: Number(quantity),
+        referenceId: referenceId || `adj-${itemId}-${Date.now()}`,
+      },
+    }),
 
   // Pricing lives in master-data-service, not on the item itself - see
   // README "What's actually demonstrated here" for why (sales-service
