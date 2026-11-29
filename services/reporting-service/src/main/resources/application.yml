@@ -6,6 +6,10 @@ server:
   shutdown: graceful
 
 spring:
+  # Secrets (DB_PASSWORD, JWT_SECRET, ...) are files mounted at SECRETS_DIR:
+  # compose secrets locally, a Key Vault-backed secret volume in Azure Container Apps.
+  config:
+    import: optional:configtree:${SECRETS_DIR:/run/secrets}/
   # Java 21 virtual threads serve each request instead of a 200-thread Tomcat
   # pool, so idle replicas hold far less stack memory during month-end spikes.
   threads:
@@ -40,6 +44,10 @@ spring:
     baseline-on-migrate: true
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    properties:
+      security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+      sasl.mechanism: ${KAFKA_SASL_MECHANISM:PLAIN}
+      sasl.jaas.config: ${KAFKA_SASL_JAAS_CONFIG:}
     consumer:
       group-id: reporting-service
       auto-offset-reset: earliest

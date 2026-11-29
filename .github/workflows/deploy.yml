@@ -50,23 +50,31 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Build and push images in ACR (immutable SHA tags)
+      # Built on the runner with BuildKit (the Dockerfiles use RUN --mount cache),
+      # scanned locally, and only pushed to ACR if the scan passes.
+      - name: Build images (immutable SHA tags)
+        env:
+          DOCKER_BUILDKIT: "1"
         run: |
           TAG="sha-${GITHUB_SHA::7}"
           echo "TAG=${TAG}" >> "$GITHUB_ENV"
-          az acr build --registry "$ACR" --image "erp-identity:${TAG}" ./services/identity-service
-          az acr build --registry "$ACR" --image "erp-gateway:${TAG}"  ./services/api-gateway
-          az acr build --registry "$ACR" --image "erp-frontend:${TAG}" ./frontend
-
-      - name: Log in to ACR for scanning
-        run: az acr login --name "$ACR"
+          docker build -t "${ACR}.azurecr.io/erp-identity:${TAG}" ./services/identity-service
+          docker build -t "${ACR}.azurecr.io/erp-gateway:${TAG}"  ./services/api-gateway
+          docker build -t "${ACR}.azurecr.io/erp-frontend:${TAG}" ./frontend
 
       - name: Scan images (fail on fixable CRITICAL CVEs)
         run: |
           for img in erp-identity erp-gateway erp-frontend; do
-            docker run --rm -v "$HOME/.docker:/root/.docker:ro" aquasec/trivy:0.57.1 image \
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.57.1 image \
               --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
               "${ACR}.azurecr.io/${img}:${TAG}"
+          done
+
+      - name: Push scanned images to ACR
+        run: |
+          az acr login --name "$ACR"
+          for img in erp-identity erp-gateway erp-frontend; do
+            docker push "${ACR}.azurecr.io/${img}:${TAG}"
           done
 
       # Production sizing: Java replicas 0.5 vCPU / 1 GiB (heap = 75% via the image
