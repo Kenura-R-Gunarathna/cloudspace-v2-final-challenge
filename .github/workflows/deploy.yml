@@ -1,0 +1,54 @@
+name: Deploy NovaCorp ERP Thin Slice to Azure
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'architecture/**'
+      - 'README.md'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Build & Push Images to ACR (linux/amd64)
+        run: |
+          TAG="sha-${GITHUB_SHA::7}"
+          az acr build --registry ${{ vars.ACR_NAME }} --image erp-identity:${TAG} --image erp-identity:latest ./services/identity-service
+          az acr build --registry ${{ vars.ACR_NAME }} --image erp-gateway:${TAG} --image erp-gateway:latest ./services/api-gateway
+          az acr build --registry ${{ vars.ACR_NAME }} --image erp-frontend:${TAG} --image erp-frontend:latest ./frontend
+
+      - name: Deploy Container Apps Revisions
+        run: |
+          TAG="sha-${GITHUB_SHA::7}"
+          az containerapp update \
+            --name ca-erp-identity \
+            --resource-group ${{ vars.AZURE_RG }} \
+            --image ${{ vars.ACR_NAME }}.azurecr.io/erp-identity:${TAG}
+
+          az containerapp update \
+            --name ca-erp-gateway \
+            --resource-group ${{ vars.AZURE_RG }} \
+            --image ${{ vars.ACR_NAME }}.azurecr.io/erp-gateway:${TAG}
+
+          az containerapp update \
+            --name ca-erp-frontend \
+            --resource-group ${{ vars.AZURE_RG }} \
+            --image ${{ vars.ACR_NAME }}.azurecr.io/erp-frontend:${TAG}
+
+      - name: Smoke Test Live Gateway Health
+        run: |
+          GW_FQDN=$(az containerapp show -n ca-erp-gateway -g ${{ vars.AZURE_RG }} --query properties.configuration.ingress.fqdn -o tsv)
+          curl -fsS --retry 5 --retry-delay 5 "https://${GW_FQDN}/actuator/health"

@@ -16,9 +16,9 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
     ports:
       - "5432:5432"
     volumes:
@@ -116,9 +116,10 @@ services:
     environment:
       DB_HOST: postgres
       DB_NAME: identity_db
-      DB_USER: identity_user
-      DB_PASSWORD: identity_pass
-      JWT_SECRET: 4hy3hry34hr8yhh3234hfn3hfnh3nfhnf
+      DB_USER: ${IDENTITY_DB_USER:-identity_user}
+      DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?IDENTITY_DB_PASSWORD must be set in .env}
+      DB_SSLMODE: ${DB_SSLMODE:-prefer}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
     ports:
       - "18081:8081"
     depends_on:
@@ -131,8 +132,8 @@ services:
     environment:
       DB_HOST: postgres
       DB_NAME: inventory_db
-      DB_USER: inventory_user
-      DB_PASSWORD: inventory_pass
+      DB_USER: ${INVENTORY_DB_USER:-inventory_user}
+      DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?INVENTORY_DB_PASSWORD must be set in .env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       REDIS_HOST: redis
     ports:
@@ -149,8 +150,8 @@ services:
     environment:
       DB_HOST: postgres
       DB_NAME: sales_db
-      DB_USER: sales_user
-      DB_PASSWORD: sales_pass
+      DB_USER: ${SALES_DB_USER:-sales_user}
+      DB_PASSWORD: ${SALES_DB_PASSWORD:?SALES_DB_PASSWORD must be set in .env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       INVENTORY_SERVICE_URL: http://inventory-service:8082
       MASTER_DATA_SERVICE_URL: http://master-data-service:8084
@@ -169,8 +170,8 @@ services:
     environment:
       DB_HOST: postgres
       DB_NAME: master_data_db
-      DB_USER: master_data_user
-      DB_PASSWORD: master_data_pass
+      DB_USER: ${MASTER_DATA_DB_USER:-master_data_user}
+      DB_PASSWORD: ${MASTER_DATA_DB_PASSWORD:?MASTER_DATA_DB_PASSWORD must be set in .env}
     ports:
       - "18084:8084"
     depends_on:
@@ -183,8 +184,8 @@ services:
     environment:
       DB_HOST: postgres
       DB_NAME: reporting_db
-      DB_USER: reporting_user
-      DB_PASSWORD: reporting_pass
+      DB_USER: ${REPORTING_DB_USER:-reporting_user}
+      DB_PASSWORD: ${REPORTING_DB_PASSWORD:?REPORTING_DB_PASSWORD must be set in .env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     ports:
       - "18085:8085"
@@ -199,8 +200,8 @@ services:
     environment:
       DB_HOST: postgres
       DB_NAME: procurement_db
-      DB_USER: procurement_user
-      DB_PASSWORD: procurement_pass
+      DB_USER: ${PROCUREMENT_DB_USER:-procurement_user}
+      DB_PASSWORD: ${PROCUREMENT_DB_PASSWORD:?PROCUREMENT_DB_PASSWORD must be set in .env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       INVENTORY_SERVICE_URL: http://inventory-service:8082
     ports:
@@ -217,8 +218,8 @@ services:
     environment:
       DB_HOST: postgres
       DB_NAME: finance_db
-      DB_USER: finance_user
-      DB_PASSWORD: finance_pass
+      DB_USER: ${FINANCE_DB_USER:-finance_user}
+      DB_PASSWORD: ${FINANCE_DB_PASSWORD:?FINANCE_DB_PASSWORD must be set in .env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     ports:
       - "18087:8087"
