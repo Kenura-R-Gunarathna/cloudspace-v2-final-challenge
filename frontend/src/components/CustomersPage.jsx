@@ -4,6 +4,7 @@ import { api, ApiError } from "../lib/api.js";
 export default function CustomersPage({ notify, searchTerm = "" }) {
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [formError, setFormError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -27,6 +28,15 @@ export default function CustomersPage({ notify, searchTerm = "" }) {
     const name = form.name.value.trim();
     const email = form.email.value.trim();
     const phone = form.phone.value.trim();
+    if (!name) {
+      setFormError("Customer name is required.");
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setFormError("Please enter a valid email address.");
+      return;
+    }
+    setFormError("");
     try {
       await api.createCustomer({ name, email: email || null, phone: phone || null });
       notify("success", `Customer ${name} created`);
@@ -49,13 +59,20 @@ export default function CustomersPage({ notify, searchTerm = "" }) {
     <div className="max-w-4xl mx-auto px-6 py-6 flex flex-col gap-6">
       <section className="card p-5">
         <h2 className="text-sm font-semibold mb-3">Create customer</h2>
-        <form onSubmit={handleCreate} className="flex flex-wrap gap-2">
-          <input name="name" placeholder="Name" required className="input flex-1 min-w-[140px]" />
-          <input name="email" type="email" placeholder="Email (optional)" className="input flex-1 min-w-[160px]" />
-          <input name="phone" placeholder="Phone (optional)" className="input w-40" />
-          <button type="submit" className="btn-primary">
-            Add customer
-          </button>
+        <form onSubmit={handleCreate} noValidate className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-2">
+            <input name="name" placeholder="Name" required className="input flex-1 min-w-[140px]" />
+            <input name="email" type="email" placeholder="Email (optional)" className="input flex-1 min-w-[160px]" />
+            <input name="phone" placeholder="Phone (optional)" className="input w-40" />
+            <button type="submit" className="btn-primary">
+              Add customer
+            </button>
+          </div>
+          {formError && (
+            <p role="alert" className="text-xs text-bad-ink">
+              {formError}
+            </p>
+          )}
         </form>
       </section>
 
